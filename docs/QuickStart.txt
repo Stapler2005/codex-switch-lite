@@ -1,0 +1,14 @@
+Codex Switch Lite | Stapler2005
+
+1. 退出旧助手，解压并打开 CodexSwitchLite.exe，点击“新增中转站”。
+2. 填写可信的 API 地址和该站密钥。留空模型，点“识别并保存”；或点“获取模型”先挑选。
+3. 未找到模型列表时可手填模型 ID。默认选择“自动”。连接测试需确认，可能产生费用。
+4. 等任务结束、Codex 退出后点击“切换”，然后打开 Codex。切回时选择“官方模式”。
+5. “恢复初始配置”会替换整个配置文件。卸载或退回旧版本前请先切回官方模式。
+
+Windows 10/11 x64 · .NET Framework 4.8 · 中文界面 · 个人项目
+
+Extract the ZIP, then run CodexSwitchLite.exe. The UI is in Chinese.
+Choose 新增中转站 (Add provider), enter a trusted API URL and key, and select 识别并保存 (Detect & save).
+You can type a model ID manually. 测试连接 (Test) may incur a charge. Wait for work to finish, exit Codex, then select 切换 (Switch).
+Switch to 官方模式 (Official) before removing the app. 恢复初始配置 replaces the entire configuration.
