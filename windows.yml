@@ -1,0 +1,105 @@
+name: Windows build and release
+on:
+  push:
+    branches: ['**']
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: 'Publish a release after both Windows checks pass'
+        type: boolean
+        default: false
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-2025
+    timeout-minutes: 12
+    outputs:
+      tag: ${{ steps.package.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - name: Compile and run configuration checks
+        shell: pwsh
+        run: ./build.ps1 -Test
+      - name: Exercise the WPF interface over local HTTPS
+        shell: pwsh
+        run: |
+          python -m pip install --only-binary=:all: 'cryptography>=45,<51'
+          if ($LASTEXITCODE) { throw 'Python dependency installation failed' }
+          python -X utf8 workflow.py
+      - name: Package tested files and verify version
+        id: package
+        shell: pwsh
+        run: |
+          $tag = ./scripts/package.ps1
+          if ($env:GITHUB_REF_TYPE -eq 'tag' -and $tag -cne $env:GITHUB_REF_NAME) { throw 'Tag and EXE differ' }
+          "tag=$tag" >> $env:GITHUB_OUTPUT
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows-portable
+          if-no-files-found: error
+          retention-days: 7
+          path: |
+            release/CodexSwitchLite-Windows.zip
+            release/SHA256.txt
+  clean-windows:
+    needs: build
+    runs-on: windows-2022
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts
+          sparse-checkout-cone-mode: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: windows-portable
+          path: release
+      - name: Test the distributed ZIP on a second Windows VM
+        shell: pwsh
+        run: ./scripts/smoke.ps1 -PackageDirectory ./release
+  publish:
+    needs: [build, clean-windows]
+    if: >-
+      (github.event_name == 'push' && github.ref_type == 'tag') ||
+      (github.event_name == 'workflow_dispatch' && inputs.publish && github.ref_type == 'branch' && github.ref_name == github.event.repository.default_branch)
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    concurrency: release-${{ needs.build.outputs.tag }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: windows-portable
+      - name: Publish the verified Windows package
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.build.outputs.tag }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          sha256sum --check SHA256.txt
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            [[ "$GITHUB_REF_NAME" == "$TAG" ]]
+            target=(--verify-tag)
+          else
+            tags=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$TAG" --jq '.[].ref')
+            if grep -Fxq "refs/tags/$TAG" <<< "$tags"; then
+              echo 'This tag already exists. Choose a new version.' >&2
+              exit 1
+            fi
+            target=(--target "$GITHUB_SHA")
+          fi
+          gh release create "$TAG" CodexSwitchLite-Windows.zip SHA256.txt \
+            --repo "$GITHUB_REPOSITORY" "${target[@]}" --title "Codex Switch Lite $TAG" \
+            --notes '下载 CodexSwitchLite-Windows.zip，解压后运行 CodexSwitchLite.exe。Windows 10/11 x64，.NET Framework 4.8。Download the portable ZIP, extract it and run CodexSwitchLite.exe. The interface is in Chinese.'
