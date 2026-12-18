@@ -6,6 +6,7 @@ $releaseDir = Join-Path $root 'release'
 [void][IO.Directory]::CreateDirectory($releaseDir)
 $zipName = 'CodexSwitchLite-Windows.zip'
 $destination = Join-Path $releaseDir $zipName
+Add-Type -AssemblyName System.IO.Compression
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 $files = [ordered]@{
     'CodexSwitchLite.exe' = 'CodexSwitchLite.exe'

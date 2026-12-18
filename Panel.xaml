@@ -1,5 +1,5 @@
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
- Title="Codex Switch Lite  v1.4.0" FontFamily="Microsoft YaHei UI" FontSize="14" Foreground="#152E31" Width="574" Background="White"
+ Title="Codex Switch Lite  v1.5.1" FontFamily="Microsoft YaHei UI" FontSize="14" Foreground="#152E31" Width="574" Background="White"
  SizeToContent="Height" ResizeMode="CanMinimize" WindowStartupLocation="CenterScreen" UseLayoutRounding="True" TextOptions.TextFormattingMode="Display">
  <Window.Resources>
   <Style TargetType="Button">

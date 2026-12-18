@@ -7,7 +7,9 @@ using Tomlyn.Syntax;
 
 namespace Switcher {
     internal sealed class Reasoning {
-        public static readonly string[] Options={"low","medium","high","xhigh","max","ultra"};
+        public static readonly string[] ProbeLevels={"low","medium","high","xhigh","max"};
+        public static readonly string[] Options=ProbeLevels.Concat(new[]{"ultra"}).ToArray();
+        public static int ProbeCount { get { return ProbeLevels.Length+1; } }
         public static string Label(string effort) {
             switch(effort) {
                 case "low": return "Low";
@@ -34,6 +36,8 @@ namespace Switcher {
                 var existing=VisibilityLiteral==null ? new[]{"persistent"} :
                     ((TomlArray)Toml.ToModel("values = "+VisibilityLiteral)["values"]).Cast<string>().ToArray();
                 var available=site.KnownLevels();
+                if(site.Detected!=null && site.Detected.Model==site.Model && site.Detected.Menu().Length>0)
+                    existing=existing.Where(v=>!Options.Contains(v)).ToArray();
                 next.VisibilityLiteral="["+String.Join(", ",available.Union(existing).Select(Config.Quote))+"]";
                 next.HadDesktop=true;
             }

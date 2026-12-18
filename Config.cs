@@ -11,7 +11,8 @@ using Tomlyn.Syntax;
 
 namespace Switcher {
     internal sealed class Problem : Exception {
-        public Problem(string message) : base(message) {}
+        public readonly int HttpStatus;
+        public Problem(string message,int httpStatus=0) : base(message) { HttpStatus=httpStatus; }
         public static void Require(bool test, string message) { if (!test) throw new Problem(message); }
         public static string Explain(Exception e) {
             if (e is Problem) return e.Message;
@@ -94,6 +95,14 @@ namespace Switcher {
                 int after = Text.IndexOf('\n', table.Items.Last().Value.Span.End.Offset+1);
                 result.Remove(first, (after<0 ? Text.Length : after+1)-first);
             }
+        }
+        internal Config WithoutInactiveProvider(string id) {
+            Problem.Require(id!=Provider,"不能清理正在使用的服务商。");
+            var result=new StringBuilder(Text);
+            RemoveProvider(result,id);
+            var clean=Edited(result.ToString());
+            Problem.Require(clean.ProviderBlock(id)==null && clean.Provider==Provider,"服务商配置清理校验失败。");
+            return clean;
         }
         public Config Rewrite(string removeId, string provider, string catalog, string model, string definition) {
             Problem.Require(!HasProfile, "已指定 profile，不能只切换全局配置。" );

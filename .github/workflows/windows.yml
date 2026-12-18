@@ -31,7 +31,7 @@ jobs:
       - name: Exercise the WPF interface over local HTTPS
         shell: pwsh
         run: |
-          python -m pip install --only-binary=:all: 'cryptography>=45,<51'
+          python -m pip install --only-binary=:all: 'cryptography>=45,<51' Pillow
           if ($LASTEXITCODE) { throw 'Python dependency installation failed' }
           python -X utf8 workflow.py
       - name: Package tested files and verify version
@@ -102,4 +102,10 @@ jobs:
           fi
           gh release create "$TAG" CodexSwitchLite-Windows.zip SHA256.txt \
             --repo "$GITHUB_REPOSITORY" "${target[@]}" --title "Codex Switch Lite $TAG" \
-            --notes '下载 CodexSwitchLite-Windows.zip，解压后运行 CodexSwitchLite.exe。Windows 10/11 x64，.NET Framework 4.8。Download the portable ZIP, extract it and run CodexSwitchLite.exe. The interface is in Chinese.'
+            --notes "**下载 CodexSwitchLite-Windows.zip，解压后双击 CodexSwitchLite.exe** (｡･ω･｡)ﾉ
+
+          第一次用？填好 API 地址和密钥，助手会帮你找模型。检测档位和图片输入前会先提醒费用，暂时不想测试就选「识别并保存」。
+
+          [本版更新](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_SHA/CHANGELOG.md) · [15 秒演示](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_SHA/docs/demo.mp4) · [English guide](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_SHA/README.en.md)
+
+          Windows 10/11 x64 · .NET Framework 4.8 · Chinese interface. Extract the portable ZIP and run CodexSwitchLite.exe."

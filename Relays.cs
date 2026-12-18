@@ -23,8 +23,10 @@ namespace Switcher {
         public bool ShowLevels { get; set; }
         public ModelHint[] Hints {get;set;}
         public bool AutoEffort {get;set;}
+        public Detection Detected {get;set;}
         public bool UsesLevels() { return Effort!=null || ShowLevels || AutoEffort; }
         public string[] KnownLevels() {
+            if(Detected!=null && Detected.Model==Model && Detected.Menu().Length>0) return Detected.Menu();
             if(Catalog!=null) return Store.CatalogData(Catalog).Levels(Model);
             var hint=(Hints??new ModelHint[0]).FirstOrDefault(h=>h!=null && h.Id==Model);
             return hint==null || hint.Levels==null ? new string[0] : Reasoning.Options.Where(v=>hint.Levels.Contains(v)).ToArray();
@@ -173,14 +175,58 @@ namespace Switcher {
         }
         Accounts Copy() { return new Accounts { Items=new List<Relay>(Data.Items), PlusKnown=Data.PlusKnown,
             PlusModel=Data.PlusModel, PlusLevels=Data.PlusLevels, ExplicitOfficial=Data.ExplicitOfficial }; }
-        public void Put(Relay site) {
-            site.Validate(true);
+        // Offer local model metadata only; matching an endpoint never grants access to another site's key.
+        public string SharedCatalog(string excludeId,string url,string model) {
+            if(Data==null || !Relay.ValidModel(model)) return null;
+            var files=Data.Items.Where(x=>x.Id!=excludeId && x.Url==url && x.Model==model && x.Catalog!=null)
+                .Select(x=>x.Catalog).Distinct(StringComparer.OrdinalIgnoreCase);
+            string found=null;
+            foreach(string file in files) {
+                if(!Path.IsPathRooted(file) || new Uri(Path.GetFullPath(file)).IsUnc || !File.Exists(file)) continue;
+                if(found==null) found=file;
+                else if(!Store.Read(found).SequenceEqual(Store.Read(file))) return null;
+            }
+            return found;
+        }
+        public CatalogDraft Prepare(Relay site,Detection result) {
+            string file=site.Catalog;
+            if(file==null) file=SharedCatalog(site.Id,site.Url,site.Model);
+            if(file!=null) return CatalogDraft.Create(file,result);
+            var cache=Path.Combine(store.Home,"models_cache.json");
+            if(File.Exists(cache)) {
+                var draft=CatalogDraft.Create(cache,result);
+                if(draft!=null) return draft;
+            }
+            return null;
+        }
+        public void Put(Relay site,byte[] catalogCopy=null,CatalogDraft draft=null) {
+            if(draft!=null) {
+                Problem.Require(site.Detected!=null && site.Detected.Model==site.Model && site.Detected.Generated &&
+                    draft.Before.SequenceEqual(Store.Read(draft.Source)),"来源目录已变化，请重新检测。");
+                site.Catalog=draft.Source;
+                catalogCopy=draft.After;
+            }
+            site.Validate(draft==null);
             Problem.Require(!Data.Items.Any(x=>x.Id!=site.Id && String.Equals(x.Name,site.Name,StringComparison.OrdinalIgnoreCase)),"站点名称已存在，请换一个名称。");
             var next=Copy();
             site.Revision=Guid.NewGuid().ToString("N");
             int i=next.Items.FindIndex(s=>s.Id==site.Id);
             if(i<0) next.Items.Add(site); else next.Items[i]=site;
-            Save(next);
+            if(catalogCopy==null) { Save(next); return; }
+            CheckVault();
+            Problem.Require(site.Catalog!=null && (draft!=null || catalogCopy.SequenceEqual(Store.Read(site.Catalog))),"来源目录已更改，请重新选择。");
+            string folder=Path.Combine(Folder,"catalogs",site.Revision);
+            Directory.CreateDirectory(folder);
+            string copy=Path.Combine(folder,"models.json");
+            Store.WriteNew(copy,catalogCopy);
+            try {
+                site.Catalog=copy;
+                site.Validate(true);
+                Save(next);
+            } catch {
+                File.Delete(copy);
+                throw;
+            }
         }
         public void Delete(string id) {
             Problem.Require(ActiveId(store.Current())!=id,"当前站点正在使用，请先切换到其他站点或官方模式。");
@@ -192,21 +238,23 @@ namespace Switcher {
             Problem.Require(rev!=null && Regex.IsMatch(rev,@"\A[0-9a-f]{32}\z"),"无法确认此站点的版本。");
             return Path.Combine(Folder,"bindings",rev+".dpapi");
         }
-        public string Revision(Config cfg) {
-            if(!Relay.Managed(cfg.Provider)) return null;
-            var block=cfg.ProviderBlock(cfg.Provider);
+        public string Revision(Config cfg) { return Revision(cfg,cfg.Provider); }
+        string Revision(Config cfg,string id) {
+            if(!Relay.Managed(id)) return null;
+            var block=cfg.ProviderBlock(id);
             var auth=block!=null && block.ContainsKey("auth") ? block["auth"] as TomlTable : null;
             var args=auth!=null && auth.ContainsKey("args") ? auth["args"] as TomlArray : null;
-            Problem.Require(args!=null && args.Count==3 && Object.Equals(args[0],"--provider-auth") && Object.Equals(args[1],cfg.Provider)
+            Problem.Require(args!=null && args.Count==3 && Object.Equals(args[0],"--provider-auth") && Object.Equals(args[1],id) && args[2] is string
                 && auth.ContainsKey("command") && (Object.Equals(auth["command"],Helper.Replace('\\','/')) ||
                     Object.Equals(auth["command"],SmartHelper.Replace('\\','/')) || Object.Equals(auth["command"],LevelsHelper.Replace('\\','/'))),"此服务商不属于当前助手，已停止切换。");
             return (string)args[2];
         }
-        public Relay Bound(Config cfg) {
-            var rev=Revision(cfg);
+        public Relay Bound(Config cfg) { return Bound(cfg,cfg.Provider); }
+        Relay Bound(Config cfg,string id) {
+            var rev=Revision(cfg,id);
             var site=Open<Relay>(Store.Read(Snapshot(rev)));
-            var block=cfg.ProviderBlock(cfg.Provider);
-            Problem.Require(site.Id==cfg.Provider && site.Revision==rev &&
+            var block=cfg.ProviderBlock(id);
+            Problem.Require(site!=null && site.Id==id && site.Revision==rev &&
                 Object.Equals(((TomlTable)block["auth"])["command"],HelperFor(site).Replace('\\','/')) && block.ContainsKey("base_url") &&
                 Object.Equals(block["base_url"],site.Url),"服务地址或站点标识与加密记录不一致。");
             return site;
@@ -280,8 +328,17 @@ namespace Switcher {
             }
             Problem.Require(Get(site.Id)==site && !String.IsNullOrEmpty(site.Revision),"请先编辑站点并保存新密钥。");
             site.Validate(true);
-            Problem.Require(site.Id==remove || current.ProviderBlock(site.Id)==null,"配置中已存在同名服务商。");
-            var updated=current.Rewrite(remove,site.Id,site.CatalogSetting,site.Model,site.Definition(HelperFor(site)));
+            // A config rewrite may leave the target's earlier binding beside the active one.
+            // Verify the historical snapshot, not the pending revision in the editor.
+            var source=current;
+            if(site.Id!=remove && current.ProviderBlock(site.Id)!=null) {
+                var previous=Bound(current,site.Id);
+                var block=current.ProviderBlock(site.Id);
+                Problem.Require(block.ContainsKey("name") && Object.Equals(block["name"],previous.Name),
+                    "目标服务商名称与加密记录不符，已保留原配置。");
+                source=current.WithoutInactiveProvider(site.Id);
+            }
+            var updated=source.Rewrite(remove,site.Id,site.CatalogSetting,site.Model,site.Definition(HelperFor(site)));
             if(site.UsesLevels()) updated=updated.WithLevels(Baseline(current).For(site));
             else if(HasOverride(current)) updated=updated.WithLevels(Baseline(current));
             Problem.Require(Revision(updated)==site.Revision,"服务商校验失败。");

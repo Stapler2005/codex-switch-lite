@@ -13,7 +13,7 @@ using System.Threading.Tasks;
 using System.Web.Script.Serialization;
 
 namespace Switcher {
-    internal static class Connection {
+    internal static partial class Connection {
         [DataContract] sealed class Item {
             [DataMember] public string id {get;set;}
             [DataMember] public string slug {get;set;}
@@ -21,7 +21,17 @@ namespace Switcher {
             [DataMember] public string text {get;set;}
             [DataMember] public Item[] content {get;set;}
         }
+        [DataContract] sealed class EffortInfo {
+            [DataMember] public string effort {get;set;}
+        }
+        [DataContract] sealed class Failure {
+            [DataMember] public string code {get;set;}
+            [DataMember] public string param {get;set;}
+        }
         [DataContract] sealed class Reply {
+            [DataMember] public Failure error {get;set;}
+            [DataMember] public EffortInfo reasoning {get;set;}
+            [DataMember] public string model {get;set;}
             [DataMember] public Item[] models {get;set;}
             [DataMember] public Item[] data {get;set;}
             [DataMember] public Item[] output {get;set;}
@@ -57,7 +67,7 @@ namespace Switcher {
             }
         }
 
-        static async Task<byte[]> Send(Relay site, bool test, CancellationToken cancel) {
+        static async Task<byte[]> Send(Relay site, bool test, CancellationToken cancel,string effort=null,ImagePuzzle puzzle=null) {
             Problem.Require(site.Url==Relay.Normalize(site.Url),"请核对站点地址。");
             string key=Relay.ReadKey(site.Key,null,site.Url);
             if(test) Problem.Require(Relay.ValidModel(site.Model),"请先选择模型。");
@@ -69,8 +79,8 @@ namespace Switcher {
                         var payload=new System.Collections.Generic.Dictionary<string,object> {
                             {"model",site.Model},{"input","Reply only with OK."},{"max_output_tokens",128},{"store",false},{"stream",false}
                         };
-                        if(site.Effort!=null && Reasoning.Options.Contains(site.Effort))
-                            payload["reasoning"]=new {effort=site.Effort=="ultra" ? "max" : site.Effort};
+                        if(puzzle!=null) payload["input"]=puzzle.Input;
+                        if(effort!=null && Reasoning.Options.Contains(effort)) payload["reasoning"]=new {effort};
                         req.Content=new StringContent(new JavaScriptSerializer().Serialize(payload),Encoding.UTF8,"application/json");
                     }
                     using(var response=await client.SendAsync(req,cancel).ConfigureAwait(false)) {
@@ -80,11 +90,16 @@ namespace Switcher {
                             code==407 ? "代理需要身份验证，请检查系统代理" : code==429 ? "请求受限或额度不足" :
                             code==404 ? (test ? "未找到模型或 Responses 接口" : "未找到模型列表，可手动填写模型 ID") :
                             code>=300 && code<400 ? "已拒绝重定向，请填写最终 API 地址" : code>=500 ? "服务端错误" : "请求被拒绝，请检查地址和模型";
-                        Problem.Require(response.IsSuccessStatusCode,"HTTP "+code+"，"+hint+"。");
+                        if(puzzle!=null && (code==400 || code==422)) {
+                            var body=await response.Content.ReadAsByteArrayAsync().ConfigureAwait(false);
+                            if(RejectsImages(body)) throw new ImageRejected();
+                        }
+                        if(!response.IsSuccessStatusCode) throw new Problem("HTTP "+code+"，"+hint+"。",code);
                         return await response.Content.ReadAsByteArrayAsync().ConfigureAwait(false);
                     }
                 }
-            } catch (OperationCanceledException) { throw new Problem(cancel.IsCancellationRequested ? "已取消。" : "请求超时，请检查网络后重试。"); }
+            } catch (ImageRejected) { throw; }
+              catch (OperationCanceledException) { cancel.ThrowIfCancellationRequested(); throw new Problem("请求超时，请检查网络后重试。"); }
               catch (Problem) { throw; }
               catch (HttpRequestException e) { throw new Problem(TransportHint(e)); }
               catch (Exception) { throw new Problem("接口返回的内容格式不兼容。"); }
@@ -97,18 +112,27 @@ namespace Switcher {
         public static async Task<string[]> Discover(Relay site,CancellationToken cancel) {
             return (await Models(site,cancel).ConfigureAwait(false)).Select(m=>m.Id).ToArray();
         }
-        public static async Task<string> Test(Relay site,CancellationToken cancel) {
-            var clock=Stopwatch.StartNew();
-            var bytes=await Send(site,true,cancel).ConfigureAwait(false);
+        static async Task<Reply> Message(Relay site,CancellationToken cancel,string effort,ImagePuzzle puzzle=null) {
+            var bytes=await Send(site,true,cancel,effort,puzzle).ConfigureAwait(false);
+            cancel.ThrowIfCancellationRequested();
             Reply result;
             try {
                 using(var stream=new MemoryStream(bytes)) result=(Reply)new DataContractJsonSerializer(typeof(Reply)).ReadObject(stream);
-            } catch(Exception) { throw new Problem("模型回复格式不兼容，请确认站点支持 Responses 接口。"); }
-            Problem.Require(result!=null,"接口返回了空内容。");
-            bool text=!String.IsNullOrWhiteSpace(result.output_text) || (result.output!=null && result.output.Any(x=>x!=null &&
-                x.type=="message" && x.content!=null && x.content.Any(c=>c!=null && c.type=="output_text" && !String.IsNullOrWhiteSpace(c.text))));
-            Problem.Require(text && (result.status==null || result.status=="completed"),"已连接，但未收到完整的 Responses 文本。请检查模型或接口兼容性。");
-            return "模型已回复  ·  "+clock.ElapsedMilliseconds+" ms";
+            } catch(Exception) { throw new Problem("模型回复格式不兼容，请确认站点支持 Responses 接口。",200); }
+            if(result==null || result.error!=null || (result.status!=null && result.status!="completed") || String.IsNullOrWhiteSpace(Answer(result)))
+                throw new Problem("已连接，但未收到完整的 Responses 文本。请检查模型或接口兼容性。",200);
+            return result;
+        }
+        public static async Task<string> Test(Relay site,CancellationToken cancel) {
+            var clock=Stopwatch.StartNew();
+            // The desktop preset uses the same wire effort as Max.
+            await Message(site,cancel,site.Effort=="ultra"?"max":site.Effort).ConfigureAwait(false);
+            return "模型已回复  ·  "+clock.ElapsedMilliseconds+" ms"+(site.Effort=="ultra"?"  ·  Ultra 预设发送 max":"");
+        }
+        static string Answer(Reply reply) {
+            if(!String.IsNullOrWhiteSpace(reply.output_text)) return reply.output_text.Trim();
+            return String.Join("",(reply.output??new Item[0]).Where(x=>x!=null && x.type=="message" && x.content!=null)
+                .SelectMany(x=>x.content).Where(c=>c!=null && c.type=="output_text").Select(c=>c.text)).Trim();
         }
     }
 }

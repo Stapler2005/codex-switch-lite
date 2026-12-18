@@ -1,13 +1,21 @@
 <p align="center"><img src="docs/logo.png" width="106" alt="Codex Switch Lite"></p>
 <h1 align="center">Codex Switch Lite</h1>
-<p align="center">在 Windows 上切换 Codex 原有登录方式和多个中转站。各站独立管理密钥、模型和思考档位。</p>
+<p align="center"><b>在 Windows 上，一键切换 Codex 官方模式和多个中转站。</b><br>填好地址和密钥，选模型、测档位的事就交给助手吧 (｡･ω･｡)ﾉ</p>
 <p align="center"><a href="https://github.com/Stapler2005/codex-switch-lite/releases/latest/download/CodexSwitchLite-Windows.zip"><img src="docs/download-zh.png" width="284" alt="下载 Windows 便携版"></a></p>
 <p align="center"><b>简体中文</b> · <a href="README.en.md">English</a> · <a href="docs/demo.mp4">15 秒演示</a> · <a href="CHANGELOG.md">更新记录</a> · <a href="LICENSE">MIT</a></p>
-<p align="center">v1.4.0 · Stapler2005 · Windows x64 · .NET Framework 4.8 · 非官方项目</p>
+<p align="center">v1.5.1 · Stapler2005 · Windows x64 · .NET Framework 4.8 · 非官方项目</p>
 
-![填写地址和密钥、识别模型、测试连接、切换并返回官方模式](docs/demo.gif)
+![用地址和密钥添加中转站，检测思考档位和图片输入，选择 Ultra 本地预设，再切回官方模式](docs/demo.gif)
 
-演示使用真实界面和本机模拟站点，密钥为演示数据，等待过程经过剪辑。
+<p align="center"><sub>这是 v1.5.1 的实际界面，演示使用模拟密钥并压缩了等待时间。画面里的 127.0.0.1 只通往本机测试站，使用时请填自己的 API 地址。</sub></p>
+
+## 让助手帮你试，还是自己选？
+
+- **第一次接入**：只填 API 地址和密钥，点「检测可用思考档位」。先看推荐模型和费用，再决定要不要测。
+- **先省下测试费**：模型留空，点「识别并保存」。助手只查模型列表，不发推理请求。
+- **同一站有两把 Key**：用不同名字分别保存，各自选模型和档位。切回官方模式时，原来的设置也会回来。
+
+**v1.5.1 的小变化**：检测到 Max 后，就可以选 Ultra 本地预设啦。少发一次请求，也不会替你改选 Ultra。自动协作能力尚未验证。[检测结果怎么看？](#检测结果怎么看)
 
 <a id="download"></a>
 
@@ -21,11 +29,11 @@
 
 1. 退出旧版助手，双击发行包里的 `CodexSwitchLite.exe`。可以先让 Codex 继续工作。
 2. 选择 **新增中转站**，核对域名后填入 API 地址和该站的 API Key。只给网址填域名会默认使用 HTTPS 和 `/v1`；有自定义前缀时请填写站方给出的完整 API 根地址。密钥只放在密钥栏。
-3. 让模型栏保持空白，点 **识别并保存**。助手读取模型列表、用域名命名并推荐一个文本模型。此时只保存站点，不切换 Codex。也可以点 **获取模型**，挑好模型和档位后再保存。
+3. 点 **检测可用思考档位**。模型留空时先获取列表，核对弹窗中的推荐模型和费用后确认。查看结果，点 **保存站点**。也可先用 **获取模型** 自选模型，或手填准确 ID。只想保存、不发推理测试时，直接点 **识别并保存**。
 4. 核对主界面显示的模型。需要验证时点站点右侧的 **测试连接**，确认后会发一条简短消息，可能产生费用。
 5. 等手头任务结束，关闭 Codex，等到主界面提示可以修改配置，再点击该站的 **切换**，最后点 **打开 Codex**。编辑使用中的站点后，点 **应用更新** 生效。
 
-![只需填写地址和密钥的添加窗口](docs/quick.png)
+<p align="center"><img src="docs/quick.png" width="510" alt="填写 API 地址和密钥，模型可以留空"></p>
 
 ## 自动识别到什么程度？
 
@@ -37,9 +45,23 @@
 | 接口未声明档位 | 建议选“自动”。确认站点支持时可选“手动指定档位”，候选为 Low、Medium、High、XHigh、Max、Ultra。候选不表示服务商已验证支持。 |
 | 需要自定义 Codex 菜单 | 在高级设置里选可信的本地 Codex 模型目录 JSON；保留原文件位置。它优先于在线信息。普通模型列表不是完整的 Codex 目录。 |
 
-![示例接口只声明了 Low 和 High 两档](docs/detected.png)
+<p align="center"><img src="docs/detected.png" width="510" alt="检测示例：接口确认五档和图片输入，另可选 Ultra 本地预设"></p>
 
-**识别并保存** 只请求所填服务的 `GET /models`，不自动发送推理消息。**测试连接** 使用 `POST /responses` 的非流式文本请求；仅支持 Chat Completions 的站点不能直接替代。测试成功只说明这次请求收到了完整文本，不保证流式输出、工具调用或所有档位可用。助手测试 Ultra 时发送 `max`，不能据此判断它比 Max 消耗更多算力。勾选显示档位只修改本地显示偏好，最终菜单还取决于客户端与模型目录。
+**识别并保存** 只请求所填服务的 `GET /models`，不自动发送推理消息。**测试连接** 使用 `POST /responses` 的非流式文本请求；仅支持 Chat Completions 的站点不能直接替代。测试成功只说明这次请求收到了完整文本，不保证流式输出、工具调用或所有档位可用。普通连接测试按本机 Codex 的 Ultra 预设发送 `max`。勾选显示档位只修改本地显示偏好，最终菜单还取决于客户端与模型目录。
+
+### 同一个地址使用第二把密钥
+
+保留旧站，另建一个名称不同的站点。已有记录只需编辑，无需重填已保存的密钥。同一 API 根地址、同一模型有本地目录时，可点 **沿用同站目录**。保存时会复制独立的目录并勾选显示全部档位，默认强度仍可选“自动”。新旧密钥权限可能不同。本地目录只列出其中的模型；清除目录即可恢复该站最近获取的模型列表。
+
+### 检测结果怎么看？
+
+**检测可用思考档位** 只测当前站点的一把密钥和一个模型。确认后最多发送 **6 次可能计费的请求**：Low、Medium、High、XHigh、Max 各一次，再测一次图片输入。图片是程序生成的随机色块，不读取个人图片。点“停止”会取消后续请求，已发出的请求仍可能计费。
+
+- 只有完整回答符合要求、模型 ID 和档位都一致，才算接口确认。可在 **查看检测详情** 中核对结果。接口回报不能证明后台实际算力。
+- **Max 通过后，可选 Ultra 本地预设。** 助手不会单独测试 `ultra`，也不会自动把默认档位改为 Ultra。本机测试的 Codex 在这两档都发送 `max`。**自动协作能力尚未验证。**
+- 如果 v1.5.0 已保存该模型的 Max 通过记录，直接点 **编辑**，按需选择 Ultra，再点 **保存站点**，无需重复检测。当前站点需等 Codex 退出后点 **应用更新**。取消编辑会保留原记录和目录。
+- 图片顺序正确才标记“已通过”。明确拒绝图片时才标记不支持，其他结果记作“未确认”。认证失败或限流会中止，保留原设置。
+- 保存时优先使用已选目录、同站同模型目录或本机匹配的 Codex 目录作为模板，写入独立副本。匹配不到时仅保存检测结果和可设置的档位，部分客户端菜单与图片能力无法自动启用。编辑中的结果不会立即切换 Codex。更改密钥或模型后请重新检测。
 
 ## 切回官方与恢复
 
@@ -56,6 +78,7 @@
 | 相对路径 | 内容 |
 | --- | --- |
 | `config-versions/switcher-data/` | 当前 Windows 用户加密的站点、历史绑定和认证所需的 `RelayAuth-*.exe` 副本 |
+| `config-versions/switcher-data/catalogs/` | 检测或沿用同站目录后保存的本地 JSON 副本，历史配置可能仍在引用 |
 | `config-versions/switcher-history/` | 切换或恢复前的加密配置备份 |
 | `config-versions/switcher-initial.dpapi` | 新安装首次离开官方模式时保存的初始快照 |
 
@@ -79,7 +102,7 @@ python workflow.py
 python loopback.py
 ```
 
-第一步运行程序检查并编译界面测试程序。后两步使用 Python 3.11+。界面测试需在可交互的 Windows 会话运行并安装 `cryptography`，仅为本机模拟服务临时生成证书。最后一步可选，需要 `codex.exe` 在 PATH 中且支持测试使用的参数。测试只使用演示密钥和隔离配置，输出到 `fixtures/` 与根目录的测试程序、截图无需提交。
+第一步运行程序检查并编译界面测试程序。后两步使用 Python 3.11+。界面测试需在可交互的 Windows 会话运行并安装 `cryptography` 和 `Pillow`，用于临时证书和校验图片像素。最后一步可选，需要 `codex.exe` 在 PATH 中且支持测试使用的参数。测试只使用演示密钥和隔离配置，输出到 `fixtures/` 与根目录的测试程序、截图无需提交。
 
 主程序源码按功能划分：`App.cs` / `Panel.xaml` 是主窗口，`Editor.cs` / `Editor.xaml` 负责新增与编辑，`Discovery.cs` 和 `Connection.cs` 负责识别与测试，`Relays.cs`、`Config.cs` 和 `Reasoning.cs` 管理加密站点、配置与档位。
 
@@ -90,8 +113,12 @@ python loopback.py
 <details>
 <summary>查看主窗口</summary>
 
-![使用演示数据的主界面](docs/panel.png)
+<p align="center"><img src="docs/panel.png" width="550" alt="已切换到演示站点的主界面"></p>
 
 </details>
+
+这是我第一次把自己的小工具放到 GitHub 上。如果它帮你少改了一次配置，欢迎点个 Star，让我知道它也帮到了你 (´▽｀ʃ♡ƪ)
+
+遇到问题？欢迎到 [Issues](https://github.com/Stapler2005/codex-switch-lite/issues) 留下 Windows 和助手版本、操作步骤、报错文字。请遮住密钥和私人路径，不要上传整份配置。
 
 作者：**[Stapler2005](https://github.com/Stapler2005)**。项目代码采用 [MIT](LICENSE)。随附的 Tomlyn 0.19.0 使用其[原始许可](lib/License.txt)。图标改编自用户提供的 AI 生成插画。第三方标识归各自权利人所有。

@@ -11,6 +11,7 @@ import tomllib
 
 events = []
 efforts = []
+probes = []
 
 
 class Mock(http.server.BaseHTTPRequestHandler):
@@ -53,6 +54,18 @@ class Mock(http.server.BaseHTTPRequestHandler):
 
     def do_POST(self):
         data = self.rfile.read(int(self.headers.get('Content-Length', 0)))
+        if self.path.startswith('/probe-'):
+            packet = json.loads(data)
+            value = 'image' if isinstance(packet.get('input'), list) else packet.get('reasoning', {}).get('effort')
+            probes.append((self.path.split('/')[1], value))
+            assert packet.get('reasoning', {}).get('effort') != 'ultra', 'unexpected ultra wire value'
+            if self.path.startswith('/probe-denied/'):
+                return self.send({}, 401)
+            if self.path.startswith('/probe-limit/') and value == 'high':
+                return self.send({}, 429)
+            if self.path.startswith('/probe-slow/'):
+                threading.Event().wait(1)
+                return
         if not self.verified() or self.path.startswith('/denied'):
             return self.send({}, 401)
         if self.path.startswith('/redirect'):
@@ -73,8 +86,56 @@ class Mock(http.server.BaseHTTPRequestHandler):
             return self.send(''.join('event: ' + item['type'] + '\ndata: ' + json.dumps(item) + '\n\n' for item in packets), mime='text/event-stream')
         req = json.loads(data)
         expected = 'fixture-b' if self.path.startswith('/second/') else 'fixture-a'
+        if self.path.startswith('/probe-') and value == 'image':
+            import base64
+            import io
+            from PIL import Image
+            assert req.get('model') == expected and req.get('store') is False and req.get('stream') is False
+            assert req['input'][0]['role'] == 'user'
+            prompt, picture = req['input'][0]['content']
+            assert prompt['type'] == 'input_text' and picture['type'] == 'input_image'
+            header, encoded = picture['image_url'].split(',', 1)
+            assert header == 'data:image/png;base64'
+            with Image.open(io.BytesIO(base64.b64decode(encoded, validate=True))) as png:
+                assert png.size == (528, 96)
+                colors = {(255, 0, 0): 'R', (0, 255, 0): 'G', (0, 0, 255): 'B', (255, 255, 0): 'Y'}
+                answer = ''.join(colors[png.getpixel((40+i*64, 48))] for i in range(8))
+            assert answer not in prompt['text']
+            if self.path.startswith('/probe-reject/'):
+                return self.send({'error': {'code': 'unsupported_image_input'}}, 400)
+            if self.path.startswith('/probe-downgrade/'):
+                return self.send({'error': {'code': 'invalid_request_error'}}, 422)
+            if self.path.startswith('/probe-other/'):
+                return self.send({'model': 'other', 'output_text': answer})
+            if self.path.startswith('/probe-unknown/'):
+                answer = 'OK'
+            message['content'][0]['text'] = answer
+            result.update(model=expected)
+            return self.send(result)
         if req.get('model') != expected or req.get('store') is not False or req.get('input') != 'Reply only with OK.':
             return self.send({}, 400)
+        level = req.get('reasoning', {}).get('effort')
+        if self.path.startswith(('/probe-echo/', '/probe-limit/')):
+            result.update(model=expected, reasoning={'effort': level})
+        if self.path.startswith('/probe-other/'):
+            result.update(reasoning={'effort': level})
+        if self.path.startswith('/probe-partial/'):
+            if level == 'low':
+                return self.send({}, 422)
+            if level == 'medium':
+                result.update(model=expected, reasoning={'effort': level}, status='incomplete')
+            elif level in ('high', 'xhigh'):
+                result.update(model=expected, reasoning={'effort': level})
+            else:
+                return self.send({}, 400)
+        if self.path.startswith('/probe-unknown/'):
+            result.update(model=expected)
+        if self.path.startswith('/probe-downgrade/'):
+            result.update(model=expected, reasoning={'effort': 'max'})
+        if self.path.startswith('/probe-reject/'):
+            if level == 'max':
+                return self.send({}, 400)
+            result.update(model='other', reasoning={'effort': level})
         if self.path.startswith('/v1/') and 'reasoning' in req and req['reasoning'].get('effort') != 'max':
             return self.send({}, 400)
         self.send(result)
@@ -106,6 +167,12 @@ if __name__ == '__main__':
             assert pathlib.Path(station['auth']['command']).name == 'RelayAuth-140.exe'
             print('PASS automatic effort with no inherited override and v1.4 helper', flush=True)
         else:
+            selected = pathlib.Path(config['model_catalog_json'])
+            assert selected.resolve() != pathlib.Path(catalog[0]).resolve()
+            original = json.loads(pathlib.Path(catalog[0]).read_text(encoding='utf-8-sig'))['models']
+            updated = json.loads(selected.read_text(encoding='utf-8-sig'))['models']
+            assert [m for m in original if m['slug'] != 'gpt-6.3-astra'] == [m for m in updated if m['slug'] != 'gpt-6.3-astra']
+            assert 'image' in next(m for m in updated if m['slug'] == 'gpt-6.3-astra')['input_modalities']
             assert config['desktop']['enabled-reasoning-efforts'] == levels + ['persistent']
             assert config['model_reasoning_effort'] == 'medium'
             rpc = [dict(id=1, method='initialize', params={'clientInfo':dict(name='codex_work_desktop', version='0.1.0'), 'capabilities':{'experimentalApi': True}}),

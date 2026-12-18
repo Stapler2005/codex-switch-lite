@@ -70,8 +70,13 @@ namespace Switcher {
                 var meta=new StackPanel {Margin=new Thickness(0,0,6,0),VerticalAlignment=VerticalAlignment.Center};
                 grid.Children.Add(meta);
                 meta.Children.Add(Line(site.Name+(active && !same?"  ·  待更新":""),true));
+                string status=site.ShowLevels?"  ·  全部档位":"";
+                if(site.Detected!=null) {
+                    int verified=site.Detected.Menu().Count(v=>v!="ultra");
+                    status="  ·  "+(verified>0?verified+" 档"+(site.Detected.LocalUltra?" + Ultra 预设":"")+" · ":"")+"图片"+site.Detected.ImageLabel();
+                }
                 meta.Children.Add(Line(new Uri(site.Url).Authority+"  ·  "+(site.Model??"未选模型")+
-                    (site.Effort==null?"":"  ·  "+Reasoning.Label(site.Effort))+(site.ShowLevels?"  ·  全部档位":""),false));
+                    (site.Effort==null?"":"  ·  "+Reasoning.Label(site.Effort))+status,false));
                 if (!ready) { var hint=Line("请编辑并填入新密钥",false); hint.Foreground=Brushes.SaddleBrown; meta.Children.Add(hint); }
                 var tools=new StackPanel {Orientation=Orientation.Horizontal,VerticalAlignment=VerticalAlignment.Center};
                 grid.Children.Add(tools); Grid.SetColumn(tools,1);

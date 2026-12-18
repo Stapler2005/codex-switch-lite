@@ -1,14 +1,19 @@
 Codex Switch Lite | Stapler2005
 
 1. 退出旧助手，解压并打开 CodexSwitchLite.exe，点击“新增中转站”。
-2. 填写可信的 API 地址和该站密钥。留空模型，点“识别并保存”；或点“获取模型”先挑选。
+2. 填写可信的 API 地址和密钥，点“检测可用思考档位”。核对推荐模型和费用，确认后等待结果，再点“保存站点”。
 3. 未找到模型列表时可手填模型 ID。默认选择“自动”。连接测试需确认，可能产生费用。
 4. 等任务结束、Codex 退出后点击“切换”，然后打开 Codex。切回时选择“官方模式”。
 5. “恢复初始配置”会替换整个配置文件。卸载或退回旧版本前请先切回官方模式。
 
+检测最多发送 6 次可能计费的请求：Low、Medium、High、XHigh、Max 各一次，另测一张随机色块图。想跳过测试，模型留空点“识别并保存”。同站换 Key 请分别命名并重新检测。没有匹配的本机目录时，Codex 可能无法启用检测到的菜单和图片设置。
+Max 通过后可选 Ultra 本地预设，无需单独测试。本机测试中两者都发送 max，自动协作能力尚未验证。v1.5.0 已保存 Max 通过记录的站点可直接编辑、选择 Ultra 并保存。若正在使用该站，退出 Codex 后点“应用更新”。
+
 Windows 10/11 x64 · .NET Framework 4.8 · 中文界面 · 个人项目
 
 Extract the ZIP, then run CodexSwitchLite.exe. The UI is in Chinese.
-Choose 新增中转站 (Add provider), enter a trusted API URL and key, and select 识别并保存 (Detect & save).
+Choose 新增中转站 (Add provider), enter a trusted API URL and key, then click 检测可用思考档位. Check the suggested model, confirm the cost, then select 保存站点 (Save).
 You can type a model ID manually. 测试连接 (Test) may incur a charge. Wait for work to finish, exit Codex, then select 切换 (Switch).
 Switch to 官方模式 (Official) before removing the app. 恢复初始配置 replaces the entire configuration.
+Detection sends up to six potentially billable requests: Low through Max and one generated image. Use 识别并保存 to skip inference. For another key, use a separate name and check again. A matching local catalog is needed for full menu and image setup.
+Confirmed Max enables the optional local Ultra preset without an extra request. Both sent max in local tests. Automatic collaboration remains unverified. For a saved v1.5.0 Max result, edit the provider, choose Ultra if desired, and save without retesting. For the active provider, exit Codex and select 应用更新.

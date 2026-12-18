@@ -42,7 +42,18 @@
     <UniformGrid x:Name="Efforts" Rows="1" Margin="-1,0" AutomationProperties.Name="默认思考档位"/>
     <TextBlock x:Name="LevelSource" FontSize="12" Foreground="#526A73" TextWrapping="Wrap" Margin="0,7,0,0"/>
     <CheckBox x:Name="Manual" Visibility="Collapsed" Margin="0,9,0,0" FontSize="13" Foreground="#90541A" Content="手动指定档位（支持情况未确认）"/>
+    <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+     <Button x:Name="UseShared" Content="沿用同站目录" Margin="0,0,8,0" Visibility="Collapsed" ToolTip="复制同一地址、同一模型的本地目录，保留本站密钥和默认档位"/>
+    </StackPanel>
    </StackPanel>
+   <Grid Margin="0,10,0,0">
+    <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/></Grid.ColumnDefinitions>
+    <Button x:Name="CheckEfforts" Content="检测可用思考档位" Background="#E8F5F1" BorderBrush="#8ABCB3" ToolTip="检测五个接口档位和图片输入。Max 通过后可选 Ultra 本地预设。"/>
+    <TextBlock Grid.Column="1" x:Name="ImageStatus" VerticalAlignment="Center" TextWrapping="Wrap" FontSize="13" Margin="12,0,0,0" Foreground="#375A5A" Text="同时检测图片输入"/>
+   </Grid>
+   <Expander x:Name="Report" Header="查看检测详情" Visibility="Collapsed" Margin="0,10,0,0" Foreground="#34565D" FontSize="13">
+    <TextBlock x:Name="Details" Margin="16,8,2,0" LineHeight="20" TextWrapping="Wrap"/>
+   </Expander>
    <Expander x:Name="Advanced" Header="高级设置 · 站点名称和本地模型目录" Margin="0,16,0,0" Foreground="#34565D" FontSize="13"><StackPanel>
    <TextBlock Text="站点名称（选填，默认使用域名）"/><TextBox x:Name="SiteName" AutomationProperties.Name="站点名称" MaxLength="90"/>
    <TextBlock Text="本地模型目录（选填）"/>

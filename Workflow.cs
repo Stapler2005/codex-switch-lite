@@ -118,10 +118,10 @@ namespace Switcher {
             var ui=new PanelView(store,new Workflow()); panel=ui.Window;
             panel.ShowInTaskbar=false; panel.ShowActivated=false; panel.Opacity=0;
             panel.Show(); Idle();
-            Check(panel.Title.Contains("v1.4.0") && Text(panel,"Mode")=="官方模式" && !Button("Switch").IsEnabled,"title, initial Plus and disabled current target");
+            Check(panel.Title.Contains("v1.5.1") && Text(panel,"Mode")=="官方模式" && !Button("Switch").IsEnabled,"title, initial Plus and disabled current target");
             Check(panel.Icon!=null && Field<Image>(panel,"Brand").Source!=null,"embedded product icon and header");
             Dialog(Button("About"),"关于",true);
-            Check(MessageBox.Last.Contains("1.4.0") && MessageBox.Last.Contains("Tomlyn") && MessageBox.Last.Contains("Stapler2005"),"about and embedded license");
+            Check(MessageBox.Last.Contains("1.5.1") && MessageBox.Last.Contains("Tomlyn") && MessageBox.Last.Contains("Stapler2005"),"about and embedded license");
             Click(Button("OpenCodex")); Idle();
             Check(Online && Button("Add").IsEnabled && !Button("Reset").IsEnabled,"edit permitted while desktop is active, restore blocked");
             EditorAction(Button("Add"),w=>{
@@ -169,6 +169,117 @@ namespace Switcher {
                 Check(!Field<Button>(w,"Clear").IsEnabled && Field<TextBox>(w,"CatalogPath").Text=="默认目录","clear local catalog in editor");
                 Click(Field<Button>(w,"Cancel"));
             });
+            EditorAction(Button("Add"),w=>{
+                Enter(w,url+"/v1","Separate","fixture-a","mock-only-test-A"); Fetch(w);
+                var shared=Field<Button>(w,"UseShared");
+                var combo=Field<ComboBox>(w,"Model");
+                Check(shared.IsVisible && combo.Items.Count==2,"offer catalog only for the matching endpoint and model");
+                combo.SelectedIndex=1; Wait(()=>!shared.IsVisible);
+                combo.SelectedIndex=0; Wait(()=>shared.IsVisible);
+                Field<PasswordBox>(w,"Secret").Password="mock-only-test-new";
+                Click(shared);
+                Check(Field<UniformGrid>(w,"Efforts").Children.Count==8 && Field<CheckBox>(w,"ShowLevels").IsChecked==true &&
+                    !shared.IsVisible && Text(w,"Feedback").Contains("独立复制"),"same endpoint shows six local options without sending a probe");
+                Click(Field<Button>(w,"Save"));
+            });
+            var inspect=new RelayStore(store); inspect.Load(store.Current());
+            var separate=inspect.Data.Items.Single(x=>x.Name=="Separate");
+            Check(separate.Catalog!=store.CatalogPath && File.ReadAllBytes(separate.Catalog).SequenceEqual(File.ReadAllBytes(store.CatalogPath)) &&
+                separate.Key=="mock-only-test-new" && separate.AutoEffort && separate.ShowLevels && separate.Hints.Length==2 &&
+                inspect.Data.Items.Single(x=>x.Name=="A").Key=="mock-only-test-A", "independent local copy preserves separate keys, remote list and default");
+            EditorAction(Row("编辑","Separate"),w=>{
+                Click(Field<Button>(w,"Clear"));
+                Check(Field<ComboBox>(w,"Model").Items.Count==2 && Field<Button>(w,"UseShared").IsVisible,"restore key's remote model list after clearing a copied catalog");
+                Click(Field<Button>(w,"Cancel"));
+            });
+            Dialog(Row("删除","Separate"),"删除站点",true);
+            EditorAction(Button("Add"),w=>{
+                var check=Field<Button>(w,"CheckEfforts");
+                var save=Field<Button>(w,"Save");
+                Enter(w,url+"/probe-echo","Probe","fixture-a","mock-only-test-A");
+                Check(!Field<Button>(w,"UseShared").IsVisible,"same host, different base URL cannot inherit catalog");
+                Dialog(check,"检测可用思考档位",false);
+                Check(save.IsEnabled && MessageBox.Last.Contains("费用") && MessageBox.Last.Contains("6 次") && MessageBox.Last.Contains("自动协作能力尚未验证") && MessageBox.Last.Contains("图片"),"confirm cost and image before probing");
+                foreach(string route in new[]{"echo","downgrade","unknown","reject","other","denied","limit","slow"}) {
+                    Enter(w,url+"/probe-"+route,"Probe","fixture-a","mock-only-test-A");
+                    Dialog(check,"检测可用思考档位",true);
+                    if(route=="slow") Click(Field<Button>(w,"Cancel"));
+                    Wait(()=>save.IsEnabled);
+                    var msg=Text(w,"Details");
+                    var options=Field<UniformGrid>(w,"Efforts").Children.OfType<RadioButton>().ToArray();
+                    if(route=="echo") {
+                        Check(msg.Contains("Low：回复档位一致") && msg.Contains("Max：回复档位一致") && msg.Contains("Ultra：") && !msg.Contains("Ultra：回复档位一致"),"five API levels, no invented Ultra response");
+                        Check(Text(w,"LevelSource").Contains("接口确认 5 档") && Text(w,"LevelSource").Contains("自动协作能力尚未验证") &&
+                            msg.Contains("自动协作能力尚未验证") && options.Any(o=>(string)o.Tag=="ultra" && o.ToolTip.ToString().Contains("本地预设")),"visible local preset caveat in editor, details and tooltip");
+                        Check(options.Length==8 && Field<CheckBox>(w,"ShowLevels").IsChecked==true && Text(w,"ImageStatus").Contains("已通过"),"six levels and verified visual answer auto-fill the editor");
+                    }
+                    if(route=="downgrade") Check(msg.Contains("Max：回复档位一致") && msg.Contains("Low：返回 Max") &&
+                        options.Length==4 && (string)options[2].Tag=="max" && (string)options[3].Tag=="ultra" && options[0].IsChecked==true &&
+                        Text(w,"LevelSource").Contains("接口确认 1 档") && Text(w,"ImageStatus").Contains("未确认"),"Max alone offers Ultra without changing the default; unknown image stays unknown");
+                    if(route=="unknown") Check(msg.Contains("未报告档位") && !msg.Contains("一致") && msg.Contains("未答对") && options.Length==2,"HTTP 200 or a plain OK cannot confirm efforts or images");
+                    if(route=="reject") Check(msg.Contains("HTTP 400") && msg.Contains("回复模型不同") && Text(w,"ImageStatus").Contains("明确不支持"),"reject mismatched models, recognize explicit unsupported image code");
+                    if(route=="other") Check(options.Length==2 && msg.Contains("图片输入：回复模型不同"),"ignore missing model and right answer from the wrong model");
+                    if(route=="denied") Check(msg.Contains("HTTP 401") && msg.Contains("未发送"),"failed authentication stops remaining requests");
+                    if(route=="limit") Check(msg.Contains("HTTP 429") && msg.Contains("未发送") && options.Length==2,"rate limiting discards partial results");
+                    if(route=="slow") Check(Text(w,"Feedback").Contains("取消"),"cancel effort probe before a second request");
+                }
+                Click(Field<Button>(w,"Cancel"));
+            });
+            Check(Row("编辑","Probe")==null && store.Current().Bytes.SequenceEqual(before.Bytes),"probe does not change the active config or save a site");
+            string cached=Path.Combine(store.Home,"models_cache.json");
+            File.WriteAllText(cached,"{\"models\":[{\"slug\":\"fixture-a\",\"input_modalities\":[\"text\"],\"default_reasoning_level\":\"low\"},{\"slug\":\"fixture-b\",\"description\":\"keep\"}]}");
+            var initialCache=Store.Read(cached);
+            EditorAction(Button("Add"),w=>{
+                Enter(w,url+"/probe-partial","Probe","","mock-only-test-A");
+                var detect=Field<Button>(w,"CheckEfforts");
+                Check(detect.IsVisible && (string)detect.Content=="检测可用思考档位","one-click detection reachable before choosing a model");
+                MessageBox.Expected="检测可用思考档位"; MessageBox.Approve=true;
+                Click(detect); Wait(()=>Field<Button>(w,"Save").IsEnabled);
+                Check(MessageBox.Expected==null && MessageBox.Last.Contains("fixture-a") && Field<ComboBox>(w,"Model").Text=="fixture-a","URL and key choose model and confirm destination");
+                var options=Field<UniformGrid>(w,"Efforts").Children.OfType<RadioButton>().ToArray();
+                Check(options.Length==4 && (string)options[2].Tag=="high" && (string)options[3].Tag=="xhigh" && Text(w,"ImageStatus").Contains("已通过"),"partial success selects only confirmed levels, ignoring incomplete response");
+                Check(!options.Any(o=>(string)o.Tag=="ultra") && Text(w,"Details").Contains("Max 未确认"),"no Ultra preset for rejected Max");
+                Check(Text(w,"Details").Contains("HTTP 422") && Field<TextBox>(w,"CatalogPath").Text.Contains("待保存"),"preview matching private catalog before saving");
+                options[3].IsChecked=true;
+                Click(Field<Button>(w,"Save"));
+                Check(!w.IsVisible,"detected profile saved");
+            });
+            var scanned=new RelayStore(store); scanned.Load(store.Current());
+            var scannedSite=scanned.Data.Items.Single(s=>s.Name=="Probe");
+            Check(scannedSite.Detected.Image==true && scannedSite.Effort=="xhigh" && scannedSite.ShowLevels && scannedSite.Catalog!=cached &&
+                Store.CatalogData(scannedSite.Catalog).models[0].input_modalities.Contains("image") && Store.CatalogData(scannedSite.Catalog).Levels("fixture-a").SequenceEqual(new[]{"high","xhigh"}) &&
+                Store.Read(cached).SequenceEqual(initialCache) && Store.Read(store.FileName).SequenceEqual(before.Bytes),"saved per-site image plus reasoning, untouched cache and live configuration");
+            EditorAction(Row("编辑","Probe"),w=>{
+                Check(Text(w,"ImageStatus").Contains("已通过") && Text(w,"LevelSource").Contains("检测配置"),"detection survives protected store reload");
+                Field<PasswordBox>(w,"Secret").Password="mock-replacement";
+                Check(!Text(w,"ImageStatus").Contains("已通过") && !Field<Button>(w,"Clear").IsEnabled && !Text(w,"LevelSource").Contains("检测配置"),"new key invalidates saved report and generated catalog");
+                Click(Field<Button>(w,"Cancel"));
+            });
+            EditorAction(Row("编辑","Probe"),w=>{
+                Field<ComboBox>(w,"Model").SelectedItem="fixture-b";
+                Check(!Text(w,"ImageStatus").Contains("已通过") && !Field<Button>(w,"Clear").IsEnabled,"changing the model detaches generated results");
+                Click(Field<Button>(w,"Cancel"));
+            });
+            Dialog(Row("删除","Probe"),"删除站点",true);
+            EditorAction(Button("Add"),w=>{
+                Enter(w,url+"/probe-echo","Preset","fixture-a","mock-only-test-A");
+                Dialog(Field<Button>(w,"CheckEfforts"),"检测可用思考档位",true);
+                Wait(()=>Field<Button>(w,"Save").IsEnabled);
+                var options=Field<UniformGrid>(w,"Efforts").Children.OfType<RadioButton>();
+                options.Single(o=>(string)o.Tag=="ultra").IsChecked=true;
+                Click(Field<Button>(w,"Save"));
+                Check(!w.IsVisible,"select and save Ultra without a literal ultra request");
+            });
+            scanned.Load(store.Current());
+            var preset=scanned.Data.Items.Single(s=>s.Name=="Preset");
+            Check(preset.Detected.Levels.Length==5 && !preset.Detected.Levels.Contains("ultra") && preset.Effort=="ultra" &&
+                Store.CatalogData(preset.Catalog).Levels(preset.Model).SequenceEqual(Reasoning.Options),"protected store separates five verified efforts from six catalog entries");
+            EditorAction(Row("编辑","Preset"),w=>{
+                Check(Text(w,"LevelSource").Contains("自动协作能力尚未验证") &&
+                    Field<UniformGrid>(w,"Efforts").Children.OfType<RadioButton>().Any(r=>(string)r.Tag=="ultra" && r.IsChecked==true),"saved Ultra and collaboration caveat survive reopening");
+                Click(Field<Button>(w,"Cancel"));
+            });
+            Dialog(Row("删除","Preset"),"删除站点",true);
             EditorAction(Button("Add"),w=>{
                 Enter(w,url+"/second","A","fixture-b","mock-only-test-B");
                 Click(Field<Button>(w,"Save"));

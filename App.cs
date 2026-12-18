@@ -17,7 +17,7 @@ using System.Windows.Threading;
 [assembly: AssemblyProduct("Codex Switch Lite")]
 [assembly: AssemblyCompany("Stapler2005")]
 [assembly: AssemblyCopyright("Copyright (c) 2026 Stapler2005")]
-[assembly: AssemblyVersion("1.4.0.0")]
+[assembly: AssemblyVersion("1.5.1.0")]
 // The standalone csc build needs this to use the framework's modern TLS defaults.
 [assembly: System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.8")]
 namespace Switcher {
@@ -46,7 +46,7 @@ namespace Switcher {
             if (args.Length>0) { Environment.ExitCode=RelayStore.Authenticate(args); return; }
             bool created;
             using (var gate = new Mutex(true, @"Local\RelayPicker_B2C2D86CEB", out created)) {
-                if (!created) { MessageBox.Show("切换助手已在运行。请先保存编辑内容并退出旧窗口，再打开本程序。无需关闭 Codex。", "Codex Switch Lite  v1.4.0"); return; }
+                if (!created) { MessageBox.Show("切换助手已在运行。请先保存编辑内容并退出旧窗口，再打开本程序。无需关闭 Codex。", "Codex Switch Lite  v1.5.1"); return; }
                 try { Run(); } catch (Exception e) { MessageBox.Show(Problem.Explain(e), "Codex Switch Lite"); }
             }
         }
@@ -137,7 +137,7 @@ namespace Switcher {
             Button("Reset").Click += delegate { Change("reset"); };
             Button("About").Click += delegate {
                 using (var reader = new StreamReader(Entry.Resource("License.txt")))
-                    MessageBox.Show(Window, "Codex Switch Lite  1.4.0   ·   Stapler2005   ·   MIT\n\nTomlyn 0.19.0\n" + reader.ReadToEnd(), "关于");
+                    MessageBox.Show(Window, "Codex Switch Lite  1.5.1   ·   Stapler2005   ·   MIT\n\nTomlyn 0.19.0\n" + reader.ReadToEnd(), "关于");
             };
             timer.Tick += delegate { Poll(); };
             Window.Loaded += delegate {

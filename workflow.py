@@ -1,4 +1,4 @@
-"""Exercise the WPF controls against a temporary HTTPS endpoint. Requires cryptography."""
+"""Exercise the WPF controls against a temporary HTTPS endpoint. Requires cryptography and Pillow."""
 import contextlib
 import datetime
 import http.server
@@ -12,7 +12,7 @@ import threading
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
-from loopback import Mock, events
+from loopback import Mock, events, probes
 
 
 def test_cert(folder):
@@ -46,7 +46,15 @@ if __name__ == '__main__':
         subprocess.run([str(root / 'Workflow.exe'), str(server.server_port), fingerprint],
                        cwd=root, check=True, timeout=45)
         assert all(ok for _, _, ok in events)
-        assert [path for method, path, ok in events if method == 'POST'] == ['/v1/responses','/second/responses']
+        assert [path for method, path, ok in events if method == 'POST' and not path.startswith('/probe-')] == ['/v1/responses','/second/responses']
+        levels = ('low', 'medium', 'high', 'xhigh', 'max', 'image')
+        expected = [('probe-'+route, level) for route in ('echo', 'downgrade', 'unknown', 'reject', 'other') for level in levels]
+        expected += [('probe-denied', 'low')] + [('probe-limit', level) for level in levels[:3]]
+        expected += [('probe-' + route, level) for route in ('partial', 'echo') for level in levels]
+        assert all(level != 'ultra' for _, level in probes), 'Ultra is a local preset only'
+        assert [p for p in probes if p[0] != 'probe-slow'] == expected, probes
+        assert [p for p in probes if p[0] == 'probe-slow'] in ([], [('probe-slow', 'low')]), probes
+        assert events.count(('GET', '/probe-partial/models', True)) == 1
         assert ('GET','/v1/models',True) in events and ('GET','/second/models',True) in events
         assert events.count(('GET', '/smart/models', True)) == 1
         assert not any('/different/' in path for _, path, _ in events)

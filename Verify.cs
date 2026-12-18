@@ -147,6 +147,47 @@ namespace Switcher {
             Directory.CreateDirectory(store.Home);
             return store;
         }
+        static void CheckLeftover() {
+            var store=DemoHome();
+            const string plus="model = 'official'\nmodel_reasoning_effort = 'medium'\n[desktop]\nenabled-reasoning-efforts = ['low','high']\n[model_providers.external]\nname = 'personal'\n";
+            File.WriteAllText(store.FileName,plus,Utf);
+            var book=new RelayStore(store); book.Load(store.Current());
+            var one=new Relay {Id=Relay.NewId(),Name="Site A",Url="https://api.invalid/v1",Key="example-only-a",Model="demo",AutoEffort=true};
+            var two=new Relay {Id=Relay.NewId(),Name="Site B",Url=one.Url,Key="example-only-b",Model=one.Model,AutoEffort=true};
+            book.Put(one);book.Put(two);
+            book.Apply(store.Current(),two,delegate{});
+            var old=two.Definition(book.SmartHelper);
+            book.Apply(store.Current(),one,delegate{});
+            var current=store.Current();
+            var before=current.Text.Replace("[model_providers.external]",old+"[model_providers.external]");
+            File.WriteAllText(store.FileName,before,Utf);
+            var original=store.Current();
+            var replacement=new Relay {Id=two.Id,Name="Site B2",Url=two.Url,Key="example-only-new",Model=two.Model,AutoEffort=true};
+            book.Put(replacement);
+            var planned=book.Plan(original,replacement);
+            Assert(planned.Provider==two.Id && planned.ProviderBlock(one.Id)==null && planned.ProviderBlock("external")!=null &&
+                book.Revision(planned)==replacement.Revision && !planned.Text.Contains(two.Revision),"same endpoint: verified stale target before active, new revision and foreign table preserved");
+            Assert(store.Current().Text==before && book.Plan(new Config(Utf.GetBytes(current.Text+old)),replacement).Text==planned.Text,
+                "preview is read-only and independent of provider order");
+            var asPlus=new Config(Utf.GetBytes(plus+old));
+            Assert(book.Plan(asPlus,replacement).Provider==two.Id,"verified inactive binding while using official mode");
+            foreach(var bad in new[]{old.Replace(two.Url,"https://unrelated.invalid/v1"),old.Replace(two.Name,"changed"),
+                old.Replace(two.Revision,Guid.NewGuid().ToString("N")),old.Replace(two.Revision,one.Revision),
+                old.Replace("RelayAuth-140.exe","other.exe"),old.Replace("--provider-auth","other"),
+                old+"custom = true\n",old+"[model_providers."+two.Id+".more]\nvalue=42\n"}) {
+                Rejected(()=>book.Plan(new Config(Utf.GetBytes(current.Text+bad)),replacement),"refuse unknown, altered or unowned target");
+            }
+            int count=store.Backups().Length;
+            Rejected(()=>book.Apply(original,replacement,delegate{throw new Problem("busy");}),"running guard still protects stale target");
+            Assert(store.Current().Text==before && store.Backups().Length==count,"blocked cleanup does not touch configuration or backups");
+            book.Apply(original,replacement,delegate{});
+            Assert(book.Bound(store.Current()).Key==replacement.Key && store.Saved(store.Backups()[0]).Text==before,
+                "same endpoint: encrypted backup of both blocks and correct independent key");
+            book.Apply(store.Current(),one,delegate{});
+            Assert(book.Bound(store.Current()).Key==one.Key,"same endpoint: original key retained");
+            book.Apply(store.Current(),null,delegate{});
+            Assert(store.Current().Text==plus,"stale binding cleanup returns to exact official settings");
+        }
         static void FirstRun() {
             var store=DemoHome();
             var start=store.Current();
@@ -432,6 +473,67 @@ namespace Switcher {
             Assert(phase == 4 && elapsed.Elapsed.TotalSeconds >= 5.8, "WPF startup, manual refresh, repeated automatic refresh and close");
             Assert(store.Current().Bytes.SequenceEqual(original.Bytes), "window lifecycle leaves config unchanged");
         }
+        static void CheckDetection() {
+            string dir=Path.Combine(Environment.CurrentDirectory,"fixtures","catalog-"+Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(dir);
+            var store=new Store(dir);
+            var book=new RelayStore(store);
+            var cache=Path.Combine(dir,"models_cache.json");
+            string raw="{\"etag\":\"local-cache-only\",\"models\":[{\"slug\":\"fixture-a\",\"input_modalities\":[\"text\",\"image\"],\"default_reasoning_level\":\"high\",\"context_window\":8192},{\"slug\":\"fixture-b\",\"description\":\"keep\"}]}";
+            File.WriteAllText(cache,raw);
+            File.WriteAllText(store.FileName,"model='original'\nmodel_reasoning_effort='xhigh'\n[desktop]\nenabled-reasoning-efforts = ['low', 'ultra', 'persistent']\n");
+            var before=store.Current(); book.Load(before);
+            var first=new Relay{Id=Relay.NewId(),Name="one",Url="https://test.invalid/v1",Model="fixture-a",Key="mock-only-test-A",AutoEffort=true,ShowLevels=true};
+            var second=new Relay{Id=Relay.NewId(),Name="two",Url=first.Url,Model=first.Model,Key="mock-only-test-B",AutoEffort=true,ShowLevels=true};
+            first.Detected=new Detection{Model=first.Model,Image=false,Levels=new[]{"medium","high"},Generated=true};
+            second.Detected=Detection.FromProbe(second.Model,new[]{"low","max"},true);
+            second.Detected.Generated=true;
+            Assert(second.Detected.LocalUltra && !second.Detected.Levels.Contains("ultra"),"Max creates a desktop-only preset");
+            Assert(!Detection.FromProbe(first.Model,new[]{"ultra","high"},null).Menu().Contains("ultra"),"literal Ultra cannot replace Max");
+            var one=book.Prepare(first,first.Detected);
+            Assert(one!=null && !File.Exists(book.Vault),"staging a profile does not persist it");
+            File.AppendAllText(cache," ");
+            Rejected(()=>book.Put(first,null,one),"changed template blocks stale detection");
+            File.WriteAllText(cache,raw);
+            book.Put(first,null,one);
+            string a=File.ReadAllText(first.Catalog);
+            Assert(!a.Contains("image") && !a.Contains("local-cache-only") && a.Contains("context_window") && a.Contains("keep") && !a.Contains(first.Key),"negative image result preserves model fields, excludes cache headers and credentials");
+            var two=book.Prepare(second,second.Detected);
+            book.Put(second,null,two);
+            Assert(first.Catalog!=second.Catalog && File.ReadAllText(first.Catalog)==a && File.ReadAllText(cache)==raw && File.ReadAllText(second.Catalog).Contains("image"),"two keys at one endpoint maintain independent image capabilities");
+            Assert(book.Get(first.Id).KnownLevels().SequenceEqual(new[]{"medium","high"}) && book.Get(second.Id).KnownLevels().SequenceEqual(new[]{"low","max","ultra"}),"per-key reasoning options remain independent");
+            book.Apply(before,first,delegate{});
+            var aConfig=store.Current();
+            Assert(aConfig.Catalog==first.CatalogSetting && aConfig.Effort==null && aConfig.ReadLevels().VisibilityLiteral=="[\"medium\", \"high\", \"persistent\"]","detected menu isolates official preferences and retains other flags");
+            book.Apply(aConfig,second,delegate{});
+            Assert(store.Current().Catalog==second.CatalogSetting && book.Bound(store.Current()).Key==second.Key,"switch binds second catalog and its own key");
+            book.Apply(store.Current(),null,delegate{});
+            Assert(store.Current().Bytes.SequenceEqual(before.Bytes),"Plus restored byte-for-byte after two detected relay profiles");
+            var legacy=new Relay{Id=Relay.NewId(),Name="legacy",Url=first.Url,Model=first.Model,Key="mock-only-test-old",ShowLevels=true,Effort="max"};
+            legacy.Detected=new Detection{Model=legacy.Model,Levels=new[]{"low","max"},Image=true,Generated=true};
+            book.Put(legacy,null,book.Prepare(legacy,legacy.Detected));
+            var oldCatalog=Store.Read(legacy.Catalog);
+            var oldVault=Store.Read(book.Vault);
+            var form=new Editor(book,legacy);
+            var presets=((System.Windows.Controls.Primitives.UniformGrid)form.Window.FindName("Efforts")).Children.OfType<RadioButton>();
+            Assert(presets.Any(o=>(string)o.Tag=="ultra") && presets.Single(o=>o.IsChecked==true).Tag.ToString()=="max","offer Ultra for saved v1.5.0 Max while retaining selected Max");
+            form.Window.Close();
+            Assert(!legacy.Detected.LocalUltra && Store.Read(book.Vault).SequenceEqual(oldVault) && Store.Read(legacy.Catalog).SequenceEqual(oldCatalog),"opening and cancelling migration makes no writes");
+            var migrate=new Editor(book,legacy);
+            ((System.Windows.Controls.Primitives.UniformGrid)migrate.Window.FindName("Efforts")).Children.OfType<RadioButton>().Single(o=>(string)o.Tag=="ultra").IsChecked=true;
+            ((Button)migrate.Window.FindName("Save")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert(migrate.Result!=null && migrate.Result.Catalog!=legacy.Catalog && Store.Read(legacy.Catalog).SequenceEqual(oldCatalog) && migrate.Result.Effort=="ultra" &&
+                Store.CatalogData(migrate.Result.Catalog).Levels(legacy.Model).Contains("ultra") && !migrate.Result.Detected.Levels.Contains("ultra"),"migration saves a private catalog without rewriting the prior one");
+            book.Apply(store.Current(),migrate.Result,delegate{});
+            Assert(store.Current().Effort=="ultra" && store.Current().ReadLevels().VisibilityLiteral.Contains("ultra"),"new local preset applies to active relay");
+            book.Apply(store.Current(),null,delegate{});
+            Assert(store.Current().Bytes.SequenceEqual(before.Bytes),"restore Plus after migrated Ultra");
+            var missing=new Detection{Model="unknown",Levels=new[]{"high"},Image=true};
+            Assert(CatalogDraft.Create(cache,missing)==null,"no synthetic catalog for unknown model");
+            var partial=new Detection{Model=first.Model,Levels=new[]{"low"},Image=null};
+            var proposal=CatalogDraft.Create(cache,partial);
+            Assert(proposal.Preview.models[0].input_modalities.Contains("image") && Utf.GetString(proposal.After).Contains("\"default_reasoning_level\":\"low\""),"unconfirmed image leaves prior modality; default must belong to detected levels");
+        }
         static void Loopback(int port, string fullCatalog) {
             string path=Path.Combine(Environment.CurrentDirectory,"fixtures","localhost-"+port);
             Directory.CreateDirectory(path);
@@ -477,8 +579,12 @@ namespace Switcher {
             Assert(s.Current().Model=="official-test" && s.Current().Text.Contains("model_reasoning_effort='medium'"),"restore previous Plus model and keep reasoning");
             if(fullCatalog!=null) {
                 a.Catalog=Path.GetFullPath(fullCatalog); a.Model="gpt-6.3-astra"; a.ShowLevels=true;
-                b.Put(a);
-                Assert(Store.CatalogData(a.Catalog).Levels(a.Model).SequenceEqual(Reasoning.Options),"local six-level input catalog");
+                a.Detected=Detection.FromProbe(a.Model,Reasoning.ProbeLevels,true);
+                a.Detected.Generated=true;
+                var staged=b.Prepare(a,a.Detected);
+                Assert(staged!=null,"found exact catalog model");
+                b.Put(a,null,staged);
+                Assert(Store.CatalogData(a.Catalog).Levels(a.Model).SequenceEqual(Reasoning.Options),"generated six-level catalog");
             } else {
                 a.AutoEffort=true;
                 b.Put(a);
@@ -495,7 +601,7 @@ namespace Switcher {
                 catch(Exception e) { Console.WriteLine(e is Problem || e.Message.StartsWith("FAIL") ? e.Message : e.GetType().FullName); return 1; }
             }
             if (args.Length!=0) return RelayStore.Authenticate(args);
-            try { TestTransport(); CheckLevels(); Fake(); TestIdentity(); FirstRun(); WindowLifecycle(); Console.WriteLine("Checks: " + checks); return 0; }
+            try { TestTransport(); CheckLevels(); CheckDetection(); Fake(); CheckLeftover(); TestIdentity(); FirstRun(); WindowLifecycle(); Console.WriteLine("Checks: " + checks); return 0; }
             catch (Exception e) { Console.WriteLine(e.GetType().FullName + ": " + (e is IOException || e is Problem || e.Message.StartsWith("FAIL") || e is System.Windows.Markup.XamlParseException ? e.Message : "Error") + "\n" + e.StackTrace); return 1; }
         }
     }
